@@ -1,0 +1,11 @@
+# Files and folders Docker leaves out of the build. One pattern per line.
+.git
+.github
+__pycache__
+*.pyc
+.venv
+venv
+.pytest_cache
+.coverage
+htmlcov
+.env

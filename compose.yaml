@@ -1,0 +1,42 @@
+# Docker Compose file for the notes app and Redis.
+services:
+  app:
+    # Build the image from the Dockerfile in this folder.
+    build: .
+    # Port 8000 on your computer leads to port 8000 in the container.
+    ports:
+      - "8000:8000"
+    # Start a small helper as the first process, so the app stops at once when asked.
+    init: true
+    # Load settings such as REDIS_URL and APP_VERSION from the .env file.
+    env_file: .env
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - 'import urllib.request; urllib.request.urlopen("http://localhost:8000/health", timeout=2)'
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    # Start the app only after Redis is healthy.
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:8-alpine
+    # Save the data to disk every 60 seconds when at least one key changed.
+    command: ["redis-server", "--save", "60", "1", "--loglevel", "warning"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    # Keep Redis data in a named volume so it survives container restarts.
+    volumes:
+      - redis-data:/data
+
+volumes:
+  redis-data:
