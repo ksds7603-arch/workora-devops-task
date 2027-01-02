@@ -97,9 +97,79 @@ In PR #3, `MAX_NOTE_LENGTH` in `app.py` was temporarily lowered from `200` to `1
 
 The `protect-main` ruleset on `main` requires the `test` status check to pass before merging. Any pull request whose `flake8` or `pytest` check fails is blocked from being merged until the underlying issue is fixed and the check turns green.
 
+## Run it with Docker Compose
+
+The app and Redis each run in their own container.
+The `app` container serves the Flask notes API on port `8000`, and the `redis` container stores the persistent visit counter on port `6379` (not published outside the Compose network).
+Compose places both services on the same network, so the app reaches Redis using the service name `redis` via `REDIS_URL=redis://redis:6379/0`.
+
+### Before the first run
+
+```bash
+cp .env.example .env
+```
+
+`.env` holds your local runtime settings (and real secrets in production apps), so it is listed in `.gitignore` and `.dockerignore` and must never be committed to Git or baked into a Docker image.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `docker compose up --build -d` | Builds the `app` image from the `Dockerfile` and starts both `app` and `redis` containers in the background. |
+| `docker compose ps` | Lists the running Compose containers along with their state, ports, and health check status. |
+| `docker compose logs app` | Prints the logs from the `app` container (add `-f` to follow new log lines in real time). |
+| `docker compose down` | Stops and removes the containers and the Compose network, while keeping named volumes like `redis-data`. |
+| `docker compose down --volumes` | Stops and removes the containers, network, and named volumes (`redis-data`), wiping stored Redis data. |
+
+### Settings
+
+| Setting | Example value | What it is for |
+|---|---|---|
+| `REDIS_URL` | `redis://redis:6379/0` | Connection URL telling the app where to reach Redis (`redis` is the Compose service name, `6379` is the port, `0` is the DB index). |
+| `APP_VERSION` | `dev` | Release/version string returned by `GET /version` and displayed on the home page. |
+
+### Health checks and start order
+
+- **`redis` health check**: runs `redis-cli ping` every `5s` (timeout `3s`, retries `5`) to confirm Redis replies with `PONG` and is ready to accept connections.
+- **`app` health check**: runs a short Python `urllib.request.urlopen("http://localhost:8000/health", timeout=2)` check every `10s` (timeout `3s`, retries `3`, start period `10s`) because `python:3.13-slim` does not include `curl`.
+- **`depends_on` with `condition: service_healthy`**: tells Compose to wait until the `redis` container passes its health check before starting the `app` container.
+
+<!-- TODO: Replace with your screenshot of `docker compose ps` showing both services healthy -->
+![docker compose ps showing both app and redis healthy](docs/compose-ps-healthy.png)
+
+### The visit counter survives a restart
+
+1. After a few visits to `http://localhost:8000/visits`:
+   <!-- TODO: Replace with your screenshot showing visits counted in redis (e.g. visits: 3) -->
+   ![Visits before restart](docs/visits-before-restart.png)
+
+2. After `docker compose down` and `docker compose up -d`: the count continues from where it left off.
+   <!-- TODO: Replace with your screenshot showing visits continuing after down/up (e.g. visits: 4) -->
+   ![Visits after down and up](docs/visits-after-down-up.png)
+
+3. After `docker compose down --volumes` and `docker compose up -d`: the count starts again from `1`.
+   <!-- TODO: Replace with your screenshot showing visits reset to 1 after down --volumes -->
+   ![Visits after down --volumes](docs/visits-after-down-volumes.png)
+
+The visit counter survived the first restart because `docker compose down` removes containers and networks but leaves the named volume `redis-data` intact (mounted at `/data` in the Redis container). It reset after `docker compose down --volumes` because `--volumes` deletes the `redis-data` volume along with its saved data.
+
+### The image
+
+Build and verify the image:
+
+```bash
+docker build -t notes-app .
+docker run --rm notes-app whoami
+docker image ls notes-app
+```
+
+- Expected `whoami` output: `appuser`
+- Image size (`docker image ls notes-app`): `<!-- TODO: paste size after building locally -->`
+
+The app does not run as `root` because running as an ordinary user (`appuser`) limits the damage if a vulnerability in the application is ever exploited.
+
 ## What is not here yet
 
-- No `Dockerfile`, `.dockerignore` or `compose.yaml` (Task 3)
 - No release workflow (Task 4)
 - No Kubernetes or Terraform files (Tasks 5 and 6)
 
